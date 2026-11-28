@@ -1,0 +1,2120 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BC Transit Next Bus — Real-Time Arrival & Radar</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono for tabular countdowns -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        bc: {
+                            teal: 'rgb(var(--accent-primary-rgb) / <alpha-value>)',
+                            blue: 'rgb(var(--accent-secondary-rgb) / <alpha-value>)',
+                            green: 'rgb(var(--accent-secondary-rgb) / <alpha-value>)',
+                            rapid: 'rgb(var(--accent-primary-rgb) / <alpha-value>)',
+                            dark: 'var(--bg-canvas)',
+                            card: 'var(--bg-surface)',
+                        }
+                    },
+                    animation: {
+                        'radar-ping': 'radarPing 2s cubic-bezier(0, 0, 0.2, 1) infinite',
+                        'pulse-slow': 'pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+                    },
+                    keyframes: {
+                        radarPing: {
+                            '0%': { transform: 'scale(0.8)', opacity: '0.8' },
+                            '75%, 100%': { transform: 'scale(2.2)', opacity: '0' },
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* Dynamic Theme Engine CSS Custom Properties */
+        :root {
+            --bg-canvas: #060913;
+            --bg-surface: #0F172A;
+            --bg-surface-elevated: #1E293B;
+            --accent-primary: #00A79D;
+            --accent-secondary: #005596;
+            --text-primary: #F8FAFC;
+            --text-muted: #94A3B8;
+            --border-subtle: rgba(255, 255, 255, 0.09);
+            --glow-primary: rgba(0, 167, 157, 0.16);
+            --glow-secondary: rgba(0, 85, 150, 0.18);
+
+            /* RGB Triplets for Tailwind Alpha Utilities & Glass Blurs */
+            --bg-surface-rgb: 15 23 42;
+            --bg-surface-elevated-rgb: 30 41 59;
+            --accent-primary-rgb: 0 167 157;
+            --accent-secondary-rgb: 0 85 150;
+            --text-primary-rgb: 248 250 252;
+            --text-muted-rgb: 148 163 184;
+            --border-rgb: 255 255 255;
+        }
+
+        /* Custom Glassmorphism & Transit Dashboard Styling */
+        body {
+            background-color: var(--bg-canvas);
+            background-image: 
+                radial-gradient(circle at 15% 15%, var(--glow-primary) 0%, transparent 42%),
+                radial-gradient(circle at 85% 80%, var(--glow-secondary) 0%, transparent 48%);
+            color: var(--text-primary);
+            min-height: 100vh;
+            overflow-x: hidden;
+            transition: background-color 0.35s ease, color 0.35s ease;
+        }
+
+        .glass-panel {
+            background: rgb(var(--bg-surface-rgb) / 0.72);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid var(--border-subtle);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.25);
+            transition: background-color 0.3s ease, border-color 0.3s ease;
+        }
+
+        .glass-card {
+            background: rgb(var(--bg-surface-elevated-rgb) / 0.50);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid var(--border-subtle);
+            transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        .glass-card:hover {
+            background: rgb(var(--bg-surface-elevated-rgb) / 0.78);
+            border-color: rgb(var(--accent-primary-rgb) / 0.45);
+            transform: translateY(-2px);
+        }
+
+        .glass-card.active-stop {
+            background: linear-gradient(135deg, rgb(var(--accent-primary-rgb) / 0.20), rgb(var(--accent-secondary-rgb) / 0.24));
+            border-color: var(--accent-primary);
+            box-shadow: 0 0 22px var(--glow-primary);
+        }
+
+        /* Adaptive Text & Surface Overrides for Light/Dark Custom Themes */
+        .theme-text-primary { color: var(--text-primary) !important; }
+        .theme-text-muted { color: var(--text-muted) !important; }
+        .theme-border { border-color: var(--border-subtle) !important; }
+        .theme-select {
+            background-color: rgb(var(--bg-surface-rgb) / 0.92);
+            color: var(--text-primary);
+            border-color: var(--border-subtle);
+        }
+        .theme-pill-inactive {
+            background-color: rgb(var(--text-primary-rgb) / 0.06);
+            color: var(--text-muted);
+        }
+        .theme-pill-inactive:hover {
+            background-color: rgb(var(--text-primary-rgb) / 0.12);
+            color: var(--text-primary);
+        }
+
+        /* Custom Color Input Styling */
+        input[type="color"].theme-swatch-picker {
+            -webkit-appearance: none;
+            border: none;
+            width: 34px;
+            height: 34px;
+            border-radius: 10px;
+            cursor: pointer;
+            padding: 0;
+            background: transparent;
+        }
+        input[type="color"].theme-swatch-picker::-webkit-color-swatch-wrapper {
+            padding: 0;
+        }
+        input[type="color"].theme-swatch-picker::-webkit-color-swatch {
+            border: 2px solid var(--border-subtle);
+            border-radius: 10px;
+        }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgb(var(--bg-surface-rgb) / 0.4);
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgb(var(--text-muted-rgb) / 0.28);
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgb(var(--accent-primary-rgb) / 0.65);
+        }
+
+        /* Radar SVG Grid Animation */
+        .radar-sweep {
+            transform-origin: center;
+            animation: sweep 5s linear infinite;
+        }
+        @keyframes sweep {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="antialiased selection:bg-bc-teal selection:text-white">
+
+    <!-- Toast Notification Banner (Replaces alert) -->
+    <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- Theme Studio Drawer Modal -->
+    <div id="theme-studio-backdrop" onclick="closeThemeStudio()" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden opacity-0 transition-opacity duration-300"></div>
+    <aside id="theme-studio-drawer" aria-label="Custom Color Theme Studio" class="fixed top-0 right-0 z-50 h-full w-full max-w-md glass-panel border-l theme-border shadow-2xl transform translate-x-full transition-transform duration-300 ease-out flex flex-col">
+        <!-- Drawer Header -->
+        <div class="p-5 border-b theme-border flex items-center justify-between">
+            <div class="flex items-center gap-3">
+                <div class="w-9 h-9 rounded-xl flex items-center justify-center" style="background: rgb(var(--accent-primary-rgb) / 0.18); color: var(--accent-primary); border: 1px solid rgb(var(--accent-primary-rgb) / 0.35);">
+                    <i data-lucide="palette" class="w-5 h-5"></i>
+                </div>
+                <div>
+                    <h2 class="text-base font-extrabold theme-text-primary tracking-tight">Theme Studio</h2>
+                    <p class="text-xs theme-text-muted">Curated presets &amp; live custom palette builder</p>
+                </div>
+            </div>
+            <button onclick="closeThemeStudio()" class="p-2 rounded-xl theme-pill-inactive transition-colors" aria-label="Close Theme Studio">
+                <i data-lucide="x" class="w-5 h-5"></i>
+            </button>
+        </div>
+
+        <!-- Drawer Scrollable Body -->
+        <div class="flex-1 overflow-y-auto p-5 flex flex-col gap-6">
+            
+            <!-- Section 1: Curated Preset Themes -->
+            <div>
+                <div class="flex items-center justify-between mb-3">
+                    <span class="text-xs font-bold uppercase tracking-wider theme-text-muted">Curated BC Presets</span>
+                    <span id="active-theme-badge" class="text-[11px] font-semibold px-2 py-0.5 rounded-full" style="background: rgb(var(--accent-primary-rgb) / 0.15); color: var(--accent-primary);">
+                        BC Transit Classic
+                    </span>
+                </div>
+                <div id="preset-themes-grid" class="grid grid-cols-1 gap-2.5">
+                    <!-- Populated dynamically via renderPresetButtons() -->
+                </div>
+            </div>
+
+            <!-- Section 2: Custom Color Builder -->
+            <div class="pt-4 border-t theme-border">
+                <div class="flex items-center justify-between mb-3">
+                    <span class="text-xs font-bold uppercase tracking-wider theme-text-muted">Custom Color Builder</span>
+                    <button onclick="randomizeCustomTheme()" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all active:scale-95" style="background: rgb(var(--accent-secondary-rgb) / 0.22); color: var(--text-primary); border: 1px solid var(--border-subtle);">
+                        <i data-lucide="shuffle" class="w-3.5 h-3.5" style="color: var(--accent-primary);"></i>
+                        Randomize
+                    </button>
+                </div>
+
+                <div class="flex flex-col gap-3">
+                    <!-- Primary Accent -->
+                    <div class="glass-card rounded-2xl p-3 flex items-center justify-between gap-3">
+                        <div>
+                            <div class="text-xs font-bold theme-text-primary">Primary Accent</div>
+                            <div class="text-[11px] theme-text-muted">Buttons, RapidBus, Radar Pulse</div>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <input type="text" id="hex-primary" maxlength="7" oninput="handleHexInput('primary', this.value)" class="w-20 font-mono text-xs px-2 py-1.5 rounded-lg theme-select border uppercase focus:outline-none">
+                            <input type="color" id="picker-primary" oninput="handleColorPicker('primary', this.value)" class="theme-swatch-picker">
+                        </div>
+                    </div>
+
+                    <!-- Secondary Accent -->
+                    <div class="glass-card rounded-2xl p-3 flex items-center justify-between gap-3">
+                        <div>
+                            <div class="text-xs font-bold theme-text-primary">Secondary Accent</div>
+                            <div class="text-[11px] theme-text-muted">Route Badges &amp; Secondary Glow</div>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <input type="text" id="hex-secondary" maxlength="7" oninput="handleHexInput('secondary', this.value)" class="w-20 font-mono text-xs px-2 py-1.5 rounded-lg theme-select border uppercase focus:outline-none">
+                            <input type="color" id="picker-secondary" oninput="handleColorPicker('secondary', this.value)" class="theme-swatch-picker">
+                        </div>
+                    </div>
+
+                    <!-- Surface / Card Background -->
+                    <div class="glass-card rounded-2xl p-3 flex items-center justify-between gap-3">
+                        <div>
+                            <div class="text-xs font-bold theme-text-primary">Surface / Card Background</div>
+                            <div class="text-[11px] theme-text-muted">Glassmorphic panels &amp; stop cards</div>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <input type="text" id="hex-surface" maxlength="7" oninput="handleHexInput('surface', this.value)" class="w-20 font-mono text-xs px-2 py-1.5 rounded-lg theme-select border uppercase focus:outline-none">
+                            <input type="color" id="picker-surface" oninput="handleColorPicker('surface', this.value)" class="theme-swatch-picker">
+                        </div>
+                    </div>
+
+                    <!-- App Canvas Background -->
+                    <div class="glass-card rounded-2xl p-3 flex items-center justify-between gap-3">
+                        <div>
+                            <div class="text-xs font-bold theme-text-primary">App Canvas Background</div>
+                            <div class="text-[11px] theme-text-muted">Deep backdrop canvas base</div>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <input type="text" id="hex-canvas" maxlength="7" oninput="handleHexInput('canvas', this.value)" class="w-20 font-mono text-xs px-2 py-1.5 rounded-lg theme-select border uppercase focus:outline-none">
+                            <input type="color" id="picker-canvas" oninput="handleColorPicker('canvas', this.value)" class="theme-swatch-picker">
+                        </div>
+                    </div>
+
+                    <!-- Text Primary -->
+                    <div class="glass-card rounded-2xl p-3 flex items-center justify-between gap-3">
+                        <div>
+                            <div class="text-xs font-bold theme-text-primary">Text Primary</div>
+                            <div class="text-[11px] theme-text-muted">Headings, numbers &amp; auto-muted contrast</div>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <input type="text" id="hex-text" maxlength="7" oninput="handleHexInput('text', this.value)" class="w-20 font-mono text-xs px-2 py-1.5 rounded-lg theme-select border uppercase focus:outline-none">
+                            <input type="color" id="picker-text" oninput="handleColorPicker('text', this.value)" class="theme-swatch-picker">
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Drawer Footer Actions -->
+        <div class="p-4 border-t theme-border flex items-center gap-2.5">
+            <button onclick="resetThemeToDefault()" class="flex-1 py-2.5 px-3 rounded-xl text-xs font-semibold theme-pill-inactive border theme-border transition-all flex items-center justify-center gap-1.5">
+                <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+                Reset Default
+            </button>
+            <button onclick="copyThemeExport()" class="flex-1 py-2.5 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 shadow-lg active:scale-95" style="background: var(--accent-primary); color: var(--bg-canvas);">
+                <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                Copy CSS / JSON
+            </button>
+        </div>
+    </aside>
+
+    <!-- Top Navigation Header -->
+    <header class="sticky top-0 z-40 glass-panel border-b theme-border">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5">
+            <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+                
+                <!-- Brand & Live System Status -->
+                <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-3">
+                        <!-- BC Transit Inspired Stylized Emblem -->
+                        <div class="w-10 h-10 rounded-xl p-[2px] shadow-lg" style="background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary)); box-shadow: 0 6px 18px var(--glow-primary);">
+                            <div class="w-full h-full rounded-[10px] flex items-center justify-center" style="background: var(--bg-canvas);">
+                                <i data-lucide="bus" class="w-5 h-5" style="color: var(--accent-primary);"></i>
+                            </div>
+                        </div>
+                        <div>
+                            <div class="flex items-center gap-2">
+                                <h1 class="text-lg sm:text-xl font-bold tracking-tight theme-text-primary">BC Transit <span class="font-extrabold" style="color: var(--accent-primary);">NextBus</span></h1>
+                                <span class="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold border" style="background: rgb(var(--accent-primary-rgb) / 0.14); color: var(--accent-primary); border-color: rgb(var(--accent-primary-rgb) / 0.35);">
+                                    <span class="w-1.5 h-1.5 rounded-full animate-pulse" style="background: var(--accent-primary);"></span>
+                                    GTFS-RT LIVE
+                                </span>
+                            </div>
+                            <p id="current-location-label" class="text-xs theme-text-muted flex items-center gap-1 mt-0.5">
+                                <i data-lucide="map-pin" class="w-3 h-3" style="color: var(--accent-primary);"></i>
+                                <span>Initializing telemetry...</span>
+                            </p>
+                        </div>
+                    </div>
+
+                    <!-- Mobile Clock & Mobile Theme Trigger -->
+                    <div class="flex items-center gap-2 md:hidden">
+                        <button onclick="openThemeStudio()" class="p-2 rounded-xl glass-card" style="color: var(--accent-primary);" aria-label="Open Theme Studio">
+                            <i data-lucide="palette" class="w-4 h-4"></i>
+                        </button>
+                        <div class="text-right">
+                            <div id="mobile-clock" class="font-mono text-sm font-bold theme-text-primary">--:--:--</div>
+                            <div class="text-[10px] theme-text-muted uppercase tracking-wider">PST / MST</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Location, Region & Theme Quick-Controls -->
+                <div class="flex flex-wrap items-center gap-2.5">
+                    <!-- Use My GPS Location Button -->
+                    <button id="btn-use-gps" onclick="requestUserLocation()" class="relative group flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all active:scale-95 border" style="background: rgb(var(--accent-primary-rgb) / 0.15); color: var(--accent-primary); border-color: rgb(var(--accent-primary-rgb) / 0.4);">
+                        <span id="gps-pulse-ring" class="hidden absolute -inset-0.5 rounded-xl border-2 animate-radar-ping pointer-events-none" style="border-color: var(--accent-primary);"></span>
+                        <i data-lucide="locate-fixed" class="w-4 h-4"></i>
+                        <span id="btn-gps-text">Use My Location</span>
+                    </button>
+
+                    <!-- Simulate BC City / Region Selector -->
+                    <div class="relative flex-1 sm:flex-initial min-w-[195px]">
+                        <div class="absolute inset-y-0 left-3 flex items-center pointer-events-none">
+                            <i data-lucide="compass" class="w-4 h-4 theme-text-muted"></i>
+                        </div>
+                        <select id="region-selector" onchange="handleRegionChange(this.value)" aria-label="Simulate BC Location" class="w-full pl-9 pr-8 py-2 rounded-xl theme-select border text-xs sm:text-sm font-medium focus:outline-none appearance-none cursor-pointer transition-colors">
+                            <option value="victoria">Victoria (Downtown / UVic)</option>
+                            <option value="kelowna">Kelowna (Queensway / UBCO)</option>
+                            <option value="nanaimo">Nanaimo (Downtown / VIU)</option>
+                            <option value="whistler">Whistler (Village Gondola)</option>
+                            <option value="kamloops">Kamloops (Lansdowne / TRU)</option>
+                            <option value="prince_george">Prince George (Downtown / UNBC)</option>
+                            <option value="gps" id="gps-option" disabled>📍 My Actual GPS Coordinates</option>
+                        </select>
+                        <div class="absolute inset-y-0 right-2.5 flex items-center pointer-events-none">
+                            <i data-lucide="chevron-down" class="w-4 h-4 theme-text-muted"></i>
+                        </div>
+                    </div>
+
+                    <!-- Theme Studio Switcher Button -->
+                    <button onclick="openThemeStudio()" class="hidden md:inline-flex items-center gap-2 px-3.5 py-2 rounded-xl glass-card text-xs sm:text-sm font-semibold theme-text-primary transition-all active:scale-95" title="Customize Color Theme">
+                        <i data-lucide="palette" class="w-4 h-4" style="color: var(--accent-primary);"></i>
+                        <span>Themes</span>
+                    </button>
+
+                    <!-- Desktop Live Clock -->
+                    <div class="hidden md:flex flex-col items-end pl-3 border-l theme-border">
+                        <span id="desktop-clock" class="font-mono text-sm font-bold theme-text-primary tracking-tight">--:--:--</span>
+                        <span class="text-[10px] theme-text-muted font-medium tracking-wider uppercase">Live Feed Synced</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- City Quick-Pill Bar -->
+            <div class="flex items-center gap-2 overflow-x-auto pt-3 pb-1 no-scrollbar">
+                <span class="text-[11px] font-semibold uppercase tracking-wider theme-text-muted mr-1 shrink-0">Quick Jump:</span>
+                <button onclick="selectRegionPreset('victoria')" data-region-pill="victoria" class="region-pill px-3 py-1 rounded-full text-xs font-semibold transition-all shrink-0">Victoria</button>
+                <button onclick="selectRegionPreset('kelowna')" data-region-pill="kelowna" class="region-pill px-3 py-1 rounded-full text-xs font-medium theme-pill-inactive transition-all shrink-0">Kelowna</button>
+                <button onclick="selectRegionPreset('nanaimo')" data-region-pill="nanaimo" class="region-pill px-3 py-1 rounded-full text-xs font-medium theme-pill-inactive transition-all shrink-0">Nanaimo</button>
+                <button onclick="selectRegionPreset('whistler')" data-region-pill="whistler" class="region-pill px-3 py-1 rounded-full text-xs font-medium theme-pill-inactive transition-all shrink-0">Whistler</button>
+                <button onclick="selectRegionPreset('kamloops')" data-region-pill="kamloops" class="region-pill px-3 py-1 rounded-full text-xs font-medium theme-pill-inactive transition-all shrink-0">Kamloops</button>
+                <button onclick="selectRegionPreset('prince_george')" data-region-pill="prince_george" class="region-pill px-3 py-1 rounded-full text-xs font-medium theme-pill-inactive transition-all shrink-0">Prince George</button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Dashboard Grid -->
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        
+        <!-- Search & Filter Controls -->
+        <div class="grid grid-cols-1 md:grid-cols-12 gap-4 mb-6">
+            <div class="md:col-span-7 relative">
+                <div class="absolute inset-y-0 left-3.5 flex items-center pointer-events-none">
+                    <i data-lucide="search" class="w-4 h-4 theme-text-muted"></i>
+                </div>
+                <input type="text" id="search-input" oninput="handleSearch(this.value)" placeholder="Filter by route # (e.g. 15, 95, 97), destination, or Stop ID..." class="w-full pl-10 pr-10 py-3 rounded-2xl glass-panel text-sm theme-text-primary focus:outline-none transition-all">
+                <button id="clear-search-btn" onclick="clearSearch()" class="hidden absolute inset-y-0 right-3 flex items-center theme-text-muted hover:opacity-80">
+                    <i data-lucide="x-circle" class="w-4 h-4"></i>
+                </button>
+            </div>
+
+            <div class="md:col-span-5 flex items-center gap-2 overflow-x-auto">
+                <button onclick="toggleFilterMode('all')" id="filter-all" class="flex-1 py-3 px-3 rounded-2xl text-xs font-semibold transition-all whitespace-nowrap border" style="background: rgb(var(--accent-primary-rgb) / 0.18); color: var(--accent-primary); border-color: rgb(var(--accent-primary-rgb) / 0.4);">
+                    All Stops (<span id="count-all">0</span>)
+                </button>
+                <button onclick="toggleFilterMode('favorites')" id="filter-favorites" class="flex-1 py-3 px-3 rounded-2xl text-xs font-semibold glass-panel theme-text-muted transition-all flex items-center justify-center gap-1.5 whitespace-nowrap">
+                    <i data-lucide="star" class="w-3.5 h-3.5 text-amber-400"></i>
+                    Favorites (<span id="count-fav">0</span>)
+                </button>
+                <button onclick="toggleFilterMode('rapid')" id="filter-rapid" class="flex-1 py-3 px-3 rounded-2xl text-xs font-semibold glass-panel theme-text-muted transition-all flex items-center justify-center gap-1.5 whitespace-nowrap">
+                    <span class="w-2 h-2 rounded-full" style="background: var(--accent-primary);"></span>
+                    RapidBus Only
+                </button>
+            </div>
+        </div>
+
+        <!-- Two-Column Workspace: Left = Nearby Stops, Right = Live Arrivals & Radar -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            
+            <!-- LEFT COLUMN: Nearby Stops Sorted by Haversine Walking Distance -->
+            <section class="lg:col-span-5 flex flex-col gap-3">
+                <div class="flex items-center justify-between px-1">
+                    <h2 class="text-sm font-bold uppercase tracking-wider theme-text-muted flex items-center gap-2">
+                        <i data-lucide="footprints" class="w-4 h-4" style="color: var(--accent-primary);"></i>
+                        Nearest Stops
+                    </h2>
+                    <span id="distance-source-badge" class="text-[11px] theme-text-muted theme-pill-inactive px-2.5 py-0.5 rounded-full">
+                        Sorted by walk time
+                    </span>
+                </div>
+
+                <!-- Stops List Container -->
+                <div id="stops-list" class="flex flex-col gap-3 max-h-[calc(100vh-260px)] overflow-y-auto pr-1">
+                    <!-- Dynamically populated stop cards -->
+                </div>
+            </section>
+
+            <!-- RIGHT COLUMN: Selected Stop Live Departures + Interactive Radar -->
+            <section class="lg:col-span-7 flex flex-col gap-5">
+                
+                <!-- Selected Stop Hero Header Card -->
+                <div id="selected-stop-header" class="glass-panel rounded-3xl p-5 sm:p-6 relative overflow-hidden">
+                    <!-- Subtle decorative gradient glow -->
+                    <div class="absolute -right-12 -top-12 w-44 h-44 rounded-full blur-3xl pointer-events-none" style="background: var(--glow-primary);"></div>
+                    
+                    <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-4 relative z-10">
+                        <div>
+                            <div class="flex flex-wrap items-center gap-2 mb-1.5">
+                                <span id="hero-stop-id" class="font-mono text-xs font-bold px-2.5 py-1 rounded-lg border" style="background: rgb(var(--accent-secondary-rgb) / 0.25); color: var(--text-primary); border-color: rgb(var(--accent-secondary-rgb) / 0.45);">
+                                    STOP #100421
+                                </span>
+                                <span id="hero-region-tag" class="text-xs font-medium px-2.5 py-1 rounded-lg theme-pill-inactive">
+                                    Victoria Regional Transit
+                                </span>
+                                <span id="hero-walk-badge" class="text-xs font-semibold px-2.5 py-1 rounded-lg flex items-center gap-1" style="background: rgb(var(--accent-primary-rgb) / 0.16); color: var(--accent-primary);">
+                                    <i data-lucide="navigation" class="w-3 h-3"></i>
+                                    2 min walk (140m)
+                                </span>
+                            </div>
+                            <h2 id="hero-stop-name" class="text-xl sm:text-2xl font-extrabold theme-text-primary tracking-tight">
+                                Douglas St at Yates St
+                            </h2>
+                            <p id="hero-stop-direction" class="text-xs sm:text-sm theme-text-muted mt-1 flex items-center gap-1.5">
+                                <i data-lucide="arrow-up-right" class="w-4 h-4" style="color: var(--accent-primary);"></i>
+                                <span>Northbound • Bay A • Accessible Shelter</span>
+                            </p>
+                        </div>
+
+                        <div class="flex items-center gap-2 self-start">
+                            <button id="hero-fav-btn" onclick="toggleFavoriteCurrentStop()" class="p-3 rounded-2xl glass-card theme-text-muted hover:text-amber-400 transition-colors" title="Bookmark Stop">
+                                <i data-lucide="star" class="w-5 h-5"></i>
+                            </button>
+                            <button onclick="refreshSimulatedFeed()" class="p-3 rounded-2xl glass-card theme-text-muted transition-colors" title="Refresh GPS Telemetry">
+                                <i data-lucide="refresh-cw" id="refresh-icon" class="w-5 h-5"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Mini Route Pills Serving This Stop -->
+                    <div id="hero-serving-routes" class="flex flex-wrap items-center gap-2 mt-4 pt-4 border-t theme-border">
+                        <!-- Route badges inserted here -->
+                    </div>
+                </div>
+
+                <!-- Live Arrivals List -->
+                <div class="flex flex-col gap-3">
+                    <div class="flex items-center justify-between px-1">
+                        <h3 class="text-sm font-bold uppercase tracking-wider theme-text-muted flex items-center gap-2">
+                            <span class="w-2 h-2 rounded-full animate-ping" style="background: var(--accent-primary);"></span>
+                            Upcoming Departures
+                        </h3>
+                        <span class="text-xs theme-text-muted">Click any bus for live radar &amp; route stops</span>
+                    </div>
+
+                    <div id="arrivals-container" class="flex flex-col gap-3">
+                        <!-- Dynamically populated arrival rows with expandable radar -->
+                    </div>
+                </div>
+
+            </section>
+        </div>
+    </main>
+
+    <!-- Application Logic & Realistic BC Transit Regional Dataset -->
+    <script>
+        /**
+         * Curated BC Transit Color Theme Presets
+         */
+        const THEME_PRESETS = {
+            bc_classic: {
+                id: 'bc_classic',
+                name: 'BC Transit Classic',
+                tagline: 'Deep Slate • Cobalt Blue & Emerald Teal',
+                primary: '#00A79D',
+                secondary: '#005596',
+                surface: '#0F172A',
+                canvas: '#060913',
+                text: '#F8FAFC'
+            },
+            west_coast_evergreen: {
+                id: 'west_coast_evergreen',
+                name: 'West Coast Evergreen',
+                tagline: 'Pacific Northwest Pine • Cedar & Moss',
+                primary: '#4ADE80',
+                secondary: '#D97706',
+                surface: '#0D211A',
+                canvas: '#05110D',
+                text: '#ECFDF5'
+            },
+            synthwave_nightliner: {
+                id: 'synthwave_nightliner',
+                name: 'Synthwave Nightliner',
+                tagline: 'Midnight Violet • Neon Magenta & Cyan',
+                primary: '#F43F5E',
+                secondary: '#06B6D4',
+                surface: '#1A103C',
+                canvas: '#0B061E',
+                text: '#FAF5FF'
+            },
+            pacific_daylight: {
+                id: 'pacific_daylight',
+                name: 'Pacific Daylight',
+                tagline: 'High-Contrast Light • Sky Blue & Coral',
+                primary: '#0284C7',
+                secondary: '#E11D48',
+                surface: '#FFFFFF',
+                canvas: '#F1F5F9',
+                text: '#0F172A'
+            },
+            langford_gold: {
+                id: 'langford_gold',
+                name: 'Langford Gold & Slate',
+                tagline: 'Charcoal • Warm Amber Gold & Deep Teal',
+                primary: '#F59E0B',
+                secondary: '#0D9488',
+                surface: '#1C1917',
+                canvas: '#0C0A09',
+                text: '#FAFAF9'
+            }
+        };
+
+        /**
+         * BC Transit NextBus Application
+         * Complete self-contained dataset covering major BC Transit systems:
+         * Victoria, Kelowna, Nanaimo, Whistler, Kamloops, Prince George
+         */
+        const BC_TRANSIT_REGIONS = {
+            victoria: {
+                id: 'victoria',
+                name: 'Victoria Regional Transit',
+                shortName: 'Victoria',
+                center: { lat: 48.4268, lng: -123.3647 }, // Downtown Douglas & Yates
+                stops: [
+                    {
+                        stopId: '100421',
+                        name: 'Douglas St at Yates St',
+                        direction: 'Northbound • Bay A',
+                        amenities: 'Real-Time Display • Heated Shelter',
+                        lat: 48.4265,
+                        lng: -123.3645,
+                        routes: [
+                            {
+                                routeNo: '95',
+                                routeName: 'Blink RapidBus: Langford / Downtown',
+                                headsign: '95 Langford Exchange',
+                                isRapid: true,
+                                baseMinutes: 2,
+                                secondsOffset: 38,
+                                isLiveGPS: true,
+                                occupancy: 'Medium',
+                                vehicleId: 'BC-9514',
+                                speedKmh: 38,
+                                progressPct: 78,
+                                upcomingStops: ['Johnson at Douglas', 'Store at Pandora', 'Vic West / Bay St', 'Uptown Exchange', 'Langford Exchange']
+                            },
+                            {
+                                routeNo: '15',
+                                routeName: 'UVic / Esquimalt',
+                                headsign: '15 UVic via Foul Bay',
+                                isRapid: false,
+                                baseMinutes: 6,
+                                secondsOffset: 15,
+                                isLiveGPS: true,
+                                occupancy: 'High',
+                                vehicleId: 'BC-9102',
+                                speedKmh: 29,
+                                progressPct: 55,
+                                upcomingStops: ['Yates at Broad', 'Fort at Cook', 'Foul Bay at Fort', 'University of Victoria']
+                            },
+                            {
+                                routeNo: '4',
+                                routeName: 'UVic / Downtown',
+                                headsign: '4 UVic via Hillside',
+                                isRapid: false,
+                                baseMinutes: 11,
+                                secondsOffset: 45,
+                                isLiveGPS: true,
+                                occupancy: 'Low',
+                                vehicleId: 'BC-9240',
+                                speedKmh: 33,
+                                progressPct: 34,
+                                upcomingStops: ['Douglas at Pandora', 'Hillside at Quadra', 'Hillside Mall', 'UVic Exchange']
+                            },
+                            {
+                                routeNo: '70',
+                                routeName: 'Swartz Bay / Downtown Express',
+                                headsign: '70 Swartz Bay Ferry Terminal',
+                                isRapid: false,
+                                baseMinutes: 19,
+                                secondsOffset: 10,
+                                isLiveGPS: false,
+                                occupancy: 'Low',
+                                vehicleId: 'BC-9411',
+                                speedKmh: 52,
+                                progressPct: 18,
+                                upcomingStops: ['Douglas at Fisgard', 'Uptown Blvd', 'Royal Oak Exchange', 'Swartz Bay Terminal']
+                            }
+                        ]
+                    },
+                    {
+                        stopId: '100518',
+                        name: 'Uptown Exchange Bay B',
+                        direction: 'Northbound • Saanich',
+                        amenities: 'Transit Hub • Bike Lockers',
+                        lat: 48.4556,
+                        lng: -123.3765,
+                        routes: [
+                            {
+                                routeNo: '95',
+                                routeName: 'Blink RapidBus: Downtown / Langford',
+                                headsign: '95 Downtown Legislature',
+                                isRapid: true,
+                                baseMinutes: 4,
+                                secondsOffset: 12,
+                                isLiveGPS: true,
+                                occupancy: 'Medium',
+                                vehicleId: 'BC-9508',
+                                speedKmh: 44,
+                                progressPct: 68,
+                                upcomingStops: ['Carey at Ravine', 'Mayfair Mall', 'Douglas at Bay', 'Legislature Terminal']
+                            },
+                            {
+                                routeNo: '26',
+                                routeName: 'Dockyard / UVic',
+                                headsign: '26 UVic via McKenzie',
+                                isRapid: false,
+                                baseMinutes: 9,
+                                secondsOffset: 50,
+                                isLiveGPS: true,
+                                occupancy: 'High',
+                                vehicleId: 'BC-9188',
+                                speedKmh: 35,
+                                progressPct: 45,
+                                upcomingStops: ['Saanich at Boleskine', 'McKenzie at Quadra', 'McKenzie at Shelbourne', 'UVic Exchange']
+                            },
+                            {
+                                routeNo: '16',
+                                routeName: 'Uptown / UVic Express',
+                                headsign: '16 UVic Express',
+                                isRapid: false,
+                                baseMinutes: 15,
+                                secondsOffset: 0,
+                                isLiveGPS: false,
+                                occupancy: 'Low',
+                                vehicleId: 'BC-9074',
+                                speedKmh: 41,
+                                progressPct: 22,
+                                upcomingStops: ['McKenzie at Glanford', 'McKenzie at Gordon Head', 'UVic Exchange']
+                            }
+                        ]
+                    },
+                    {
+                        stopId: '101104',
+                        name: 'UVic Exchange Bay 3',
+                        direction: 'Westbound • Campus Loop',
+                        amenities: 'Major Exchange • Covered Walkway',
+                        lat: 48.4651,
+                        lng: -123.3145,
+                        routes: [
+                            {
+                                routeNo: '14',
+                                routeName: 'Vic General / UVic',
+                                headsign: '14 Vic General via Downtown',
+                                isRapid: false,
+                                baseMinutes: 3,
+                                secondsOffset: 22,
+                                isLiveGPS: true,
+                                occupancy: 'Low',
+                                vehicleId: 'BC-9301',
+                                speedKmh: 30,
+                                progressPct: 74,
+                                upcomingStops: ['Henderson at Cedar Hill', 'Foul Bay at Fort', 'Downtown Yates', 'Vic General Hospital']
+                            },
+                            {
+                                routeNo: '15',
+                                routeName: 'Esquimalt / UVic',
+                                headsign: '15 Esquimalt Dockyard',
+                                isRapid: false,
+                                baseMinutes: 8,
+                                secondsOffset: 40,
+                                isLiveGPS: true,
+                                occupancy: 'Medium',
+                                vehicleId: 'BC-9119',
+                                speedKmh: 32,
+                                progressPct: 48,
+                                upcomingStops: ['Richmond at Lansdowne', 'Fort at Cook', 'Johnson St Bridge', 'Esquimalt Rd']
+                            }
+                        ]
+                    },
+                    {
+                        stopId: '100112',
+                        name: 'Belleville St at Government St',
+                        direction: 'Eastbound • Inner Harbour',
+                        amenities: 'Ferry Terminal Access',
+                        lat: 48.4208,
+                        lng: -123.3688,
+                        routes: [
+                            {
+                                routeNo: '30',
+                                routeName: 'Royal Oak / James Bay',
+                                headsign: '30 Royal Oak Exchange',
+                                isRapid: false,
+                                baseMinutes: 5,
+                                secondsOffset: 18,
+                                isLiveGPS: true,
+                                occupancy: 'Low',
+                                vehicleId: 'BC-9045',
+                                speedKmh: 26,
+                                progressPct: 62,
+                                upcomingStops: ['Douglas at Humboldt', 'Douglas at View', 'Hillside at Douglas', 'Royal Oak Exchange']
+                            }
+                        ]
+                    }
+                ]
+            },
+
+            kelowna: {
+                id: 'kelowna',
+                name: 'Kelowna Regional Transit',
+                shortName: 'Kelowna',
+                center: { lat: 49.8880, lng: -119.4960 }, // Queensway Exchange
+                stops: [
+                    {
+                        stopId: '200101',
+                        name: 'Queensway Exchange Bay A',
+                        direction: 'Northbound • Downtown',
+                        amenities: 'Central Hub • Real-Time Kiosk',
+                        lat: 49.8878,
+                        lng: -119.4955,
+                        routes: [
+                            {
+                                routeNo: '97',
+                                routeName: '97 Okanagan RapidBus: Westbank / UBCO',
+                                headsign: '97 UBCO Exchange Express',
+                                isRapid: true,
+                                baseMinutes: 1,
+                                secondsOffset: 48,
+                                isLiveGPS: true,
+                                occupancy: 'High',
+                                vehicleId: 'KL-9704',
+                                speedKmh: 48,
+                                progressPct: 84,
+                                upcomingStops: ['Harvey at Richter', 'Parkinson Rec Centre', 'Orchard Park Mall', 'Highway 97 at Sexsmith', 'UBCO Exchange']
+                            },
+                            {
+                                routeNo: '8',
+                                routeName: 'University / Okanagan College',
+                                headsign: '8 Okanagan College via Pandosy',
+                                isRapid: false,
+                                baseMinutes: 7,
+                                secondsOffset: 30,
+                                isLiveGPS: true,
+                                occupancy: 'Medium',
+                                vehicleId: 'KL-8112',
+                                speedKmh: 34,
+                                progressPct: 50,
+                                upcomingStops: ['Pandosy at Leon', 'KGH Hospital', 'KLO at Pandosy', 'Okanagan College']
+                            },
+                            {
+                                routeNo: '1',
+                                routeName: 'Lakeshore / Downtown',
+                                headsign: '1 Lakeshore / Boyce-Gyro',
+                                isRapid: false,
+                                baseMinutes: 14,
+                                secondsOffset: 12,
+                                isLiveGPS: false,
+                                occupancy: 'Low',
+                                vehicleId: 'KL-8033',
+                                speedKmh: 31,
+                                progressPct: 26,
+                                upcomingStops: ['Water at Lawrence', 'Pandosy Village', 'Gyro Beach', 'Cook Rd']
+                            }
+                        ]
+                    },
+                    {
+                        stopId: '200340',
+                        name: 'Orchard Park Exchange Bay 2',
+                        direction: 'Eastbound • Springfield / Hwy 97',
+                        amenities: 'Mall Access • Bench & Shelter',
+                        lat: 49.8812,
+                        lng: -119.4422,
+                        routes: [
+                            {
+                                routeNo: '97',
+                                routeName: '97 Okanagan RapidBus: UBCO / Westbank',
+                                headsign: '97 Westbank Exchange',
+                                isRapid: true,
+                                baseMinutes: 3,
+                                secondsOffset: 55,
+                                isLiveGPS: true,
+                                occupancy: 'Medium',
+                                vehicleId: 'KL-9711',
+                                speedKmh: 50,
+                                progressPct: 71,
+                                upcomingStops: ['Cooper at Harvey', 'Gordon at Harvey', 'Queensway Exchange', 'Westside Rd', 'Westbank Exchange']
+                            },
+                            {
+                                routeNo: '10',
+                                routeName: 'North Rutland / Downtown',
+                                headsign: '10 Rutland Exchange',
+                                isRapid: false,
+                                baseMinutes: 10,
+                                secondsOffset: 15,
+                                isLiveGPS: true,
+                                occupancy: 'Low',
+                                vehicleId: 'KL-8209',
+                                speedKmh: 36,
+                                progressPct: 42,
+                                upcomingStops: ['Springfield at Spall', 'Hollywood Rd', 'Rutland Exchange']
+                            }
+                        ]
+                    },
+                    {
+                        stopId: '200890',
+                        name: 'UBCO Exchange Bay 1',
+                        direction: 'Southbound • Campus',
+                        amenities: 'University Terminal • Heated Shelter',
+                        lat: 49.9394,
+                        lng: -119.3964,
+                        routes: [
+                            {
+                                routeNo: '97',
+                                routeName: '97 Okanagan RapidBus',
+                                headsign: '97 Downtown Queensway',
+                                isRapid: true,
+                                baseMinutes: 5,
+                                secondsOffset: 10,
+                                isLiveGPS: true,
+                                occupancy: 'Low',
+                                vehicleId: 'KL-9702',
+                                speedKmh: 55,
+                                progressPct: 60,
+                                upcomingStops: ['Alumni Ave', 'Airport Way', 'Reid’s Corner', 'Orchard Park', 'Queensway']
+                            }
+                        ]
+                    }
+                ]
+            },
+
+            nanaimo: {
+                id: 'nanaimo',
+                name: 'Regional District of Nanaimo Transit',
+                shortName: 'Nanaimo',
+                center: { lat: 49.1659, lng: -123.9401 },
+                stops: [
+                    {
+                        stopId: '300120',
+                        name: 'Downtown Exchange (Front St)',
+                        direction: 'Northbound • Harbourfront',
+                        amenities: 'Ferry Connector • Shelter',
+                        lat: 49.1662,
+                        lng: -123.9395,
+                        routes: [
+                            {
+                                routeNo: '40',
+                                routeName: 'VIU Express: Woodgrove / Downtown',
+                                headsign: '40 VIU / Woodgrove Centre',
+                                isRapid: true,
+                                baseMinutes: 3,
+                                secondsOffset: 25,
+                                isLiveGPS: true,
+                                occupancy: 'Medium',
+                                vehicleId: 'NA-4012',
+                                speedKmh: 40,
+                                progressPct: 73,
+                                upcomingStops: ['Nicol at Milton', 'Fifth St at Bruce', 'Vancouver Island University', 'Bowen Rd', 'Woodgrove Exchange']
+                            },
+                            {
+                                routeNo: '20',
+                                routeName: 'Hammond Bay / Downtown',
+                                headsign: '20 Departure Bay Ferry',
+                                isRapid: false,
+                                baseMinutes: 8,
+                                secondsOffset: 40,
+                                isLiveGPS: true,
+                                occupancy: 'Low',
+                                vehicleId: 'NA-2055',
+                                speedKmh: 33,
+                                progressPct: 48,
+                                upcomingStops: ['Terminal Ave', 'Stewart Ave', 'Departure Bay BC Ferries']
+                            },
+                            {
+                                routeNo: '70',
+                                routeName: 'NCX Nanaimo-Cowichan Express',
+                                headsign: '70 Duncan Downtown',
+                                isRapid: true,
+                                baseMinutes: 18,
+                                secondsOffset: 0,
+                                isLiveGPS: false,
+                                occupancy: 'Low',
+                                vehicleId: 'NA-7001',
+                                speedKmh: 65,
+                                progressPct: 20,
+                                upcomingStops: ['Southgate Plaza', 'Nanaimo Airport', 'Ladysmith', 'Duncan Village Green']
+                            }
+                        ]
+                    },
+                    {
+                        stopId: '300415',
+                        name: 'VIU Exchange Bay A',
+                        direction: 'Eastbound • Campus',
+                        amenities: 'Student Hub • Real-Time Screen',
+                        lat: 49.1588,
+                        lng: -123.9665,
+                        routes: [
+                            {
+                                routeNo: '40',
+                                routeName: 'VIU Express',
+                                headsign: '40 Downtown Exchange',
+                                isRapid: true,
+                                baseMinutes: 4,
+                                secondsOffset: 50,
+                                isLiveGPS: true,
+                                occupancy: 'High',
+                                vehicleId: 'NA-4008',
+                                speedKmh: 36,
+                                progressPct: 66,
+                                upcomingStops: ['Wakesiah Ave', 'Albert St', 'Downtown Front St']
+                            }
+                        ]
+                    }
+                ]
+            },
+
+            whistler: {
+                id: 'whistler',
+                name: 'Whistler Transit System',
+                shortName: 'Whistler',
+                center: { lat: 50.1163, lng: -122.9574 },
+                stops: [
+                    {
+                        stopId: '400010',
+                        name: 'Gondola Transit Exchange Bay 1',
+                        direction: 'Northbound • Village Centre',
+                        amenities: 'Ski/Bike Racks • Heated Waiting',
+                        lat: 50.1158,
+                        lng: -122.9568,
+                        routes: [
+                            {
+                                routeNo: '10',
+                                routeName: 'Valley Express: Creekside / Emerald',
+                                headsign: '10 Emerald Estates via Village',
+                                isRapid: true,
+                                baseMinutes: 2,
+                                secondsOffset: 15,
+                                isLiveGPS: true,
+                                occupancy: 'High',
+                                vehicleId: 'WH-104',
+                                speedKmh: 38,
+                                progressPct: 80,
+                                upcomingStops: ['Village North', 'Nesters Square', 'Meadow Park', 'Alpine Meadows', 'Emerald Estates']
+                            },
+                            {
+                                routeNo: '20',
+                                routeName: 'Cheakamus Crossing',
+                                headsign: '20 Cheakamus via Creekside',
+                                isRapid: false,
+                                baseMinutes: 9,
+                                secondsOffset: 30,
+                                isLiveGPS: true,
+                                occupancy: 'Medium',
+                                vehicleId: 'WH-209',
+                                speedKmh: 42,
+                                progressPct: 44,
+                                upcomingStops: ['Highway 99 at Nordic', 'Creekside Gondola', 'Function Junction', 'Cheakamus Crossing']
+                            },
+                            {
+                                routeNo: '5',
+                                routeName: 'Upper Village / Benchlands Shuttle',
+                                headsign: '5 Blackcomb Benchlands',
+                                isRapid: false,
+                                baseMinutes: 12,
+                                secondsOffset: 5,
+                                isLiveGPS: true,
+                                occupancy: 'Low',
+                                vehicleId: 'WH-502',
+                                speedKmh: 22,
+                                progressPct: 35,
+                                upcomingStops: ['Blackcomb Way', 'Fairmont Chateau', 'Lost Lake Park']
+                            }
+                        ]
+                    },
+                    {
+                        stopId: '400045',
+                        name: 'Creekside Gondola Southbound',
+                        direction: 'Southbound • Hwy 99',
+                        amenities: 'Covered Shelter • Ski Rack',
+                        lat: 50.0945,
+                        lng: -122.9892,
+                        routes: [
+                            {
+                                routeNo: '10',
+                                routeName: 'Valley Express',
+                                headsign: '10 Whistler Village Gondola',
+                                isRapid: true,
+                                baseMinutes: 5,
+                                secondsOffset: 40,
+                                isLiveGPS: true,
+                                occupancy: 'Medium',
+                                vehicleId: 'WH-108',
+                                speedKmh: 45,
+                                progressPct: 58,
+                                upcomingStops: ['Nordic Drive', 'Blueberry Hill', 'Gondola Exchange']
+                            }
+                        ]
+                    }
+                ]
+            },
+
+            kamloops: {
+                id: 'kamloops',
+                name: 'Kamloops Transit System',
+                shortName: 'Kamloops',
+                center: { lat: 50.6745, lng: -120.3273 },
+                stops: [
+                    {
+                        stopId: '500101',
+                        name: 'Lansdowne Exchange Bay A',
+                        direction: 'Westbound • Downtown',
+                        amenities: 'Downtown Transit Hub',
+                        lat: 50.6758,
+                        lng: -120.3315,
+                        routes: [
+                            {
+                                routeNo: '9',
+                                routeName: 'Gleneagles / TRU Express',
+                                headsign: '9 Thompson Rivers University',
+                                isRapid: true,
+                                baseMinutes: 4,
+                                secondsOffset: 20,
+                                isLiveGPS: true,
+                                occupancy: 'Medium',
+                                vehicleId: 'KM-914',
+                                speedKmh: 39,
+                                progressPct: 68,
+                                upcomingStops: ['Seymour at 3rd', 'Columbia at 6th', 'Royal Inland Hospital', 'TRU Exchange']
+                            },
+                            {
+                                routeNo: '1',
+                                routeName: 'Tranquille / Downtown',
+                                headsign: '1 North Shore / Tranquille',
+                                isRapid: false,
+                                baseMinutes: 11,
+                                secondsOffset: 10,
+                                isLiveGPS: true,
+                                occupancy: 'Low',
+                                vehicleId: 'KM-105',
+                                speedKmh: 35,
+                                progressPct: 38,
+                                upcomingStops: ['Overlanders Bridge', 'Fortune Dr', 'Northills Exchange']
+                            }
+                        ]
+                    }
+                ]
+            },
+
+            prince_george: {
+                id: 'prince_george',
+                name: 'Prince George Transit System',
+                shortName: 'Prince George',
+                center: { lat: 53.9171, lng: -122.7497 },
+                stops: [
+                    {
+                        stopId: '600012',
+                        name: '7th Ave at Dominion St',
+                        direction: 'Westbound • Downtown',
+                        amenities: 'Heated Shelter • Digital Sign',
+                        lat: 53.9154,
+                        lng: -122.7482,
+                        routes: [
+                            {
+                                routeNo: '15',
+                                routeName: 'UNBC / Downtown Express',
+                                headsign: '15 UNBC Campus via 15th Ave',
+                                isRapid: true,
+                                baseMinutes: 3,
+                                secondsOffset: 45,
+                                isLiveGPS: true,
+                                occupancy: 'Medium',
+                                vehicleId: 'PG-152',
+                                speedKmh: 44,
+                                progressPct: 72,
+                                upcomingStops: ['Victoria St', '15th Ave at Central', 'Foothills Blvd', 'UNBC Exchange']
+                            },
+                            {
+                                routeNo: '55',
+                                routeName: 'Victoria / College of New Caledonia',
+                                headsign: '55 CNC / Pine Centre',
+                                isRapid: false,
+                                baseMinutes: 13,
+                                secondsOffset: 15,
+                                isLiveGPS: false,
+                                occupancy: 'Low',
+                                vehicleId: 'PG-551',
+                                speedKmh: 37,
+                                progressPct: 28,
+                                upcomingStops: ['20th Ave', 'College of New Caledonia', 'Pine Centre Exchange']
+                            }
+                        ]
+                    }
+                ]
+            }
+        };
+
+        // --- Application State ---
+        const savedThemePayload = JSON.parse(localStorage.getItem('bctransit_custom_theme') || 'null');
+        let state = {
+            activeRegionId: 'victoria',
+            userCoords: null, // { lat, lng }
+            isUsingActualGPS: false,
+            selectedStopId: '100421',
+            expandedRouteKey: null, // e.g., "100421-95"
+            searchQuery: '',
+            filterMode: 'all', // 'all' | 'favorites' | 'rapid'
+            favorites: JSON.parse(localStorage.getItem('bctransit_fav_stops') || '["100421", "200101"]'),
+            tickSeconds: 0, // Live ticking counter for real-time countdown simulation
+            theme: savedThemePayload || { ...THEME_PRESETS.bc_classic }
+        };
+
+        // --- Theme Engine Utilities ---
+        function hexToRgbObj(hex) {
+            const clean = (hex || '#000000').replace('#', '').trim();
+            const full = clean.length === 3
+                ? clean.split('').map((c) => c + c).join('')
+                : clean.padEnd(6, '0').slice(0, 6);
+            const num = parseInt(full, 16);
+            return {
+                r: (num >> 16) & 255,
+                g: (num >> 8) & 255,
+                b: num & 255
+            };
+        }
+
+        function rgbToHex(r, g, b) {
+            const toHex = (n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0');
+            return `#${toHex(r)}${toHex(g)}${toHex(b)}`.toUpperCase();
+        }
+
+        function getLuminance(hex) {
+            const { r, g, b } = hexToRgbObj(hex);
+            const [rs, gs, bs] = [r, g, b].map((v) => {
+                const s = v / 255;
+                return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+            });
+            return 0.2126 * rs + 0.7152 * gs + 0.0722 * bs;
+        }
+
+        function mixHexColors(hex1, hex2, weight = 0.5) {
+            const c1 = hexToRgbObj(hex1);
+            const c2 = hexToRgbObj(hex2);
+            return rgbToHex(
+                c1.r * (1 - weight) + c2.r * weight,
+                c1.g * (1 - weight) + c2.g * weight,
+                c1.b * (1 - weight) + c2.b * weight
+            );
+        }
+
+        function applyTheme(themeObj, persist = true) {
+            state.theme = { ...themeObj };
+            const root = document.documentElement;
+            const isLightCanvas = getLuminance(themeObj.canvas) > 0.45;
+
+            // Toggle light/dark class on <html>
+            if (isLightCanvas) {
+                root.classList.remove('dark');
+            } else {
+                root.classList.add('dark');
+            }
+
+            // Derive elevated surface, muted text, and subtle border automatically for guaranteed contrast
+            const elevatedHex = isLightCanvas
+                ? mixHexColors(themeObj.surface, themeObj.canvas, 0.35)
+                : mixHexColors(themeObj.surface, '#FFFFFF', 0.07);
+            const mutedTextHex = mixHexColors(themeObj.text, themeObj.canvas, 0.38);
+            const borderSubtle = isLightCanvas
+                ? 'rgba(15, 23, 42, 0.12)'
+                : 'rgba(255, 255, 255, 0.09)';
+
+            const pRgb = hexToRgbObj(themeObj.primary);
+            const sRgb = hexToRgbObj(themeObj.secondary);
+            const surfRgb = hexToRgbObj(themeObj.surface);
+            const elevRgb = hexToRgbObj(elevatedHex);
+            const textRgb = hexToRgbObj(themeObj.text);
+            const mutedRgb = hexToRgbObj(mutedTextHex);
+
+            root.style.setProperty('--bg-canvas', themeObj.canvas);
+            root.style.setProperty('--bg-surface', themeObj.surface);
+            root.style.setProperty('--bg-surface-elevated', elevatedHex);
+            root.style.setProperty('--accent-primary', themeObj.primary);
+            root.style.setProperty('--accent-secondary', themeObj.secondary);
+            root.style.setProperty('--text-primary', themeObj.text);
+            root.style.setProperty('--text-muted', mutedTextHex);
+            root.style.setProperty('--border-subtle', borderSubtle);
+            root.style.setProperty('--glow-primary', `rgba(${pRgb.r}, ${pRgb.g}, ${pRgb.b}, 0.18)`);
+            root.style.setProperty('--glow-secondary', `rgba(${sRgb.r}, ${sRgb.g}, ${sRgb.b}, 0.20)`);
+
+            root.style.setProperty('--bg-surface-rgb', `${surfRgb.r} ${surfRgb.g} ${surfRgb.b}`);
+            root.style.setProperty('--bg-surface-elevated-rgb', `${elevRgb.r} ${elevRgb.g} ${elevRgb.b}`);
+            root.style.setProperty('--accent-primary-rgb', `${pRgb.r} ${pRgb.g} ${pRgb.b}`);
+            root.style.setProperty('--accent-secondary-rgb', `${sRgb.r} ${sRgb.g} ${sRgb.b}`);
+            root.style.setProperty('--text-primary-rgb', `${textRgb.r} ${textRgb.g} ${textRgb.b}`);
+            root.style.setProperty('--text-muted-rgb', `${mutedRgb.r} ${mutedRgb.g} ${mutedRgb.b}`);
+
+            if (persist) {
+                localStorage.setItem('bctransit_custom_theme', JSON.stringify(state.theme));
+            }
+
+            syncThemeStudioControls();
+            updatePillHighlights(state.activeRegionId);
+            toggleFilterMode(state.filterMode, false);
+        }
+
+        function syncThemeStudioControls() {
+            const t = state.theme;
+            const fields = [
+                ['primary', t.primary],
+                ['secondary', t.secondary],
+                ['surface', t.surface],
+                ['canvas', t.canvas],
+                ['text', t.text]
+            ];
+            fields.forEach(([key, val]) => {
+                const picker = document.getElementById(`picker-${key}`);
+                const hexInput = document.getElementById(`hex-${key}`);
+                if (picker) picker.value = val;
+                if (hexInput) hexInput.value = val.toUpperCase();
+            });
+
+            const badge = document.getElementById('active-theme-badge');
+            if (badge) {
+                badge.textContent = t.name || 'Custom Palette';
+            }
+            renderPresetButtons();
+        }
+
+        function renderPresetButtons() {
+            const grid = document.getElementById('preset-themes-grid');
+            if (!grid) return;
+
+            grid.innerHTML = Object.values(THEME_PRESETS).map((preset) => {
+                const isActive = state.theme.id === preset.id;
+                return `
+                    <button onclick="selectPresetTheme('${preset.id}')" class="w-full text-left p-3 rounded-2xl glass-card flex items-center justify-between gap-3 transition-all ${isActive ? 'active-stop' : ''}">
+                        <div class="min-w-0">
+                            <div class="text-xs sm:text-sm font-bold theme-text-primary flex items-center gap-2">
+                                <span>${preset.name}</span>
+                                ${isActive ? '<span class="text-[10px] px-1.5 py-0.5 rounded font-bold" style="background: var(--accent-primary); color: var(--bg-canvas);">ACTIVE</span>' : ''}
+                            </div>
+                            <div class="text-[11px] theme-text-muted truncate mt-0.5">${preset.tagline}</div>
+                        </div>
+                        <!-- Live Color Swatch Preview Dots -->
+                        <div class="flex items-center gap-1.5 shrink-0 p-1.5 rounded-xl border theme-border" style="background: ${preset.canvas};">
+                            <span class="w-4 h-4 rounded-full border border-white/20" style="background: ${preset.primary};" title="Primary Accent"></span>
+                            <span class="w-4 h-4 rounded-full border border-white/20" style="background: ${preset.secondary};" title="Secondary Accent"></span>
+                            <span class="w-4 h-4 rounded-full border border-white/20" style="background: ${preset.surface};" title="Surface"></span>
+                        </div>
+                    </button>
+                `;
+            }).join('');
+        }
+
+        function selectPresetTheme(presetId) {
+            const preset = THEME_PRESETS[presetId];
+            if (!preset) return;
+            applyTheme({ ...preset }, true);
+            renderAll();
+            showToast(`Theme switched to ${preset.name}`, 'success');
+        }
+
+        function handleColorPicker(key, hexValue) {
+            const updated = {
+                ...state.theme,
+                id: 'custom',
+                name: 'Custom Studio Palette',
+                [key]: hexValue.toUpperCase()
+            };
+            applyTheme(updated, true);
+            renderArrivalsPanel();
+        }
+
+        function handleHexInput(key, rawValue) {
+            let clean = rawValue.trim();
+            if (!clean.startsWith('#')) clean = `#${clean}`;
+            if (/^#[0-9A-Fa-f]{6}$/.test(clean)) {
+                handleColorPicker(key, clean.toUpperCase());
+            }
+        }
+
+        function randomizeCustomTheme() {
+            const hue = Math.floor(Math.random() * 360);
+            const secondaryHue = (hue + 45 + Math.floor(Math.random() * 90)) % 360;
+            const hslToHex = (h, s, l) => {
+                s /= 100;
+                l /= 100;
+                const a = s * Math.min(l, 1 - l);
+                const f = (n) => {
+                    const k = (n + h / 30) % 12;
+                    const color = l - a * Math.max(Math.min(k - 3, 9 - k, 1), -1);
+                    return Math.round(255 * color).toString(16).padStart(2, '0');
+                };
+                return `#${f(0)}${f(8)}${f(4)}`.toUpperCase();
+            };
+
+            const randomTheme = {
+                id: 'custom',
+                name: 'Generated Vibe Palette',
+                primary: hslToHex(hue, 84, 56),
+                secondary: hslToHex(secondaryHue, 78, 48),
+                surface: hslToHex(hue, 32, 13),
+                canvas: hslToHex(hue, 38, 6),
+                text: '#F8FAFC'
+            };
+            applyTheme(randomTheme, true);
+            renderAll();
+            showToast('Generated a fresh custom color palette!', 'success');
+        }
+
+        function resetThemeToDefault() {
+            selectPresetTheme('bc_classic');
+        }
+
+        function copyThemeExport() {
+            const t = state.theme;
+            const exportSnippet = `/* BC Transit NextBus Custom Theme: ${t.name} */
+:root {
+  --bg-canvas: ${t.canvas};
+  --bg-surface: ${t.surface};
+  --accent-primary: ${t.primary};
+  --accent-secondary: ${t.secondary};
+  --text-primary: ${t.text};
+}
+/* JSON: ${JSON.stringify(t)} */`;
+
+            const tempArea = document.createElement('textarea');
+            tempArea.value = exportSnippet;
+            document.body.appendChild(tempArea);
+            tempArea.select();
+            document.execCommand('copy');
+            document.body.removeChild(tempArea);
+            showToast('Copied Theme CSS & JSON to clipboard!', 'success');
+        }
+
+        function openThemeStudio() {
+            const backdrop = document.getElementById('theme-studio-backdrop');
+            const drawer = document.getElementById('theme-studio-drawer');
+            backdrop.classList.remove('hidden');
+            requestAnimationFrame(() => {
+                backdrop.classList.remove('opacity-0');
+                drawer.classList.remove('translate-x-full');
+            });
+            if (window.lucide) lucide.createIcons();
+        }
+
+        function closeThemeStudio() {
+            const backdrop = document.getElementById('theme-studio-backdrop');
+            const drawer = document.getElementById('theme-studio-drawer');
+            backdrop.classList.add('opacity-0');
+            drawer.classList.add('translate-x-full');
+            setTimeout(() => {
+                backdrop.classList.add('hidden');
+            }, 300);
+        }
+
+        // --- Utility: Haversine Formula (Distance in km) ---
+        function calculateHaversineKm(lat1, lon1, lat2, lon2) {
+            const R = 6371; // Earth's radius in km
+            const dLat = (lat2 - lat1) * Math.PI / 180;
+            const dLon = (lon2 - lon1) * Math.PI / 180;
+            const a =
+                Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+                Math.sin(dLon / 2) * Math.sin(dLon / 2);
+            const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+            return R * c;
+        }
+
+        // Format distance & walking time (average walking speed ~4.8 km/h = 80m/min)
+        function formatDistanceAndWalk(km) {
+            const meters = Math.round(km * 1000);
+            const walkMins = Math.max(1, Math.round(meters / 80));
+            const distText = meters < 1000 ? `${meters}m` : `${km.toFixed(1)} km`;
+            return {
+                meters,
+                walkMins,
+                distText,
+                label: walkMins <= 45 ? `${walkMins} min walk (${distText})` : `${distText} away`
+            };
+        }
+
+        // Custom Toast Message Banner (Never uses alert)
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            toast.className = `pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-2xl border shadow-2xl backdrop-blur-md text-xs sm:text-sm font-medium transition-all duration-300 translate-y-2 opacity-0 glass-panel theme-text-primary`;
+            toast.style.borderColor = type === 'warning' ? 'rgba(245, 158, 11, 0.5)' : 'rgb(var(--accent-primary-rgb) / 0.5)';
+            toast.innerHTML = `
+                <span class="w-2 h-2 rounded-full" style="background: ${type === 'warning' ? '#F59E0B' : 'var(--accent-primary)'};"></span>
+                <span>${message}</span>
+            `;
+            container.appendChild(toast);
+
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-y-2', 'opacity-0');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('translate-y-2', 'opacity-0');
+                setTimeout(() => toast.remove(), 300);
+            }, 3800);
+        }
+
+        // --- Geolocation API Handler ---
+        function requestUserLocation() {
+            const btnText = document.getElementById('btn-gps-text');
+            const pulseRing = document.getElementById('gps-pulse-ring');
+
+            if (!navigator.geolocation) {
+                showToast('Geolocation not supported by your browser. Using simulated BC region.', 'warning');
+                return;
+            }
+
+            btnText.textContent = 'Locating...';
+            pulseRing.classList.remove('hidden');
+
+            navigator.geolocation.getCurrentPosition(
+                (position) => {
+                    const { latitude, longitude } = position.coords;
+                    state.userCoords = { lat: latitude, lng: longitude };
+                    state.isUsingActualGPS = true;
+
+                    // Find closest BC Transit region to the user's coordinates
+                    let closestRegionId = 'victoria';
+                    let minRegionDist = Infinity;
+
+                    Object.values(BC_TRANSIT_REGIONS).forEach((region) => {
+                        const d = calculateHaversineKm(latitude, longitude, region.center.lat, region.center.lng);
+                        if (d < minRegionDist) {
+                            minRegionDist = d;
+                            closestRegionId = region.id;
+                        }
+                    });
+
+                    btnText.textContent = 'GPS Active';
+                    pulseRing.classList.add('hidden');
+
+                    // If user is outside BC (> 120 km from nearest BC Transit hub), notify gracefully
+                    if (minRegionDist > 120) {
+                        state.isUsingActualGPS = false;
+                        state.userCoords = null;
+                        showToast(`You are ${Math.round(minRegionDist)} km outside BC Transit service area. Showing ${BC_TRANSIT_REGIONS[closestRegionId].shortName} preview.`, 'warning');
+                        selectRegionPreset(closestRegionId);
+                    } else {
+                        const gpsOpt = document.getElementById('gps-option');
+                        gpsOpt.disabled = false;
+                        document.getElementById('region-selector').value = 'gps';
+                        state.activeRegionId = closestRegionId;
+                        updatePillHighlights(closestRegionId);
+                        selectNearestStopInActiveRegion();
+                        showToast(`Located! Connected to ${BC_TRANSIT_REGIONS[closestRegionId].name}.`, 'success');
+                    }
+                },
+                (err) => {
+                    btnText.textContent = 'Use My Location';
+                    pulseRing.classList.add('hidden');
+                    showToast('Location access denied or unavailable. Previewing Victoria BC Transit.', 'warning');
+                },
+                { enableHighAccuracy: true, timeout: 7000 }
+            );
+        }
+
+        // --- Region / City Switching ---
+        function handleRegionChange(val) {
+            if (val === 'gps' && state.userCoords) {
+                state.isUsingActualGPS = true;
+                renderAll();
+                return;
+            }
+            selectRegionPreset(val);
+        }
+
+        function selectRegionPreset(regionId) {
+            if (!BC_TRANSIT_REGIONS[regionId]) return;
+            state.activeRegionId = regionId;
+            state.isUsingActualGPS = false;
+            state.userCoords = null;
+            state.expandedRouteKey = null;
+
+            document.getElementById('region-selector').value = regionId;
+            document.getElementById('btn-gps-text').textContent = 'Use My Location';
+            updatePillHighlights(regionId);
+
+            // Auto-select first stop in the chosen region
+            const firstStop = BC_TRANSIT_REGIONS[regionId].stops[0];
+            if (firstStop) {
+                state.selectedStopId = firstStop.stopId;
+            }
+
+            renderAll();
+        }
+
+        function updatePillHighlights(activeId) {
+            document.querySelectorAll('.region-pill').forEach((pill) => {
+                const isMatch = pill.getAttribute('data-region-pill') === activeId;
+                if (isMatch) {
+                    pill.className = 'region-pill px-3 py-1 rounded-full text-xs font-bold transition-all shrink-0 shadow-md';
+                    pill.style.background = 'var(--accent-primary)';
+                    pill.style.color = 'var(--bg-canvas)';
+                    pill.style.boxShadow = '0 4px 14px var(--glow-primary)';
+                } else {
+                    pill.className = 'region-pill px-3 py-1 rounded-full text-xs font-medium theme-pill-inactive transition-all shrink-0';
+                    pill.style.background = '';
+                    pill.style.color = '';
+                    pill.style.boxShadow = '';
+                }
+            });
+        }
+
+        function selectNearestStopInActiveRegion() {
+            const stops = getComputedStopsForActiveRegion();
+            if (stops.length > 0) {
+                state.selectedStopId = stops[0].stopId;
+            }
+            renderAll();
+        }
+
+        // --- Compute Stops with Haversine Distance ---
+        function getComputedStopsForActiveRegion() {
+            const region = BC_TRANSIT_REGIONS[state.activeRegionId];
+            // Reference coordinate: either user's real GPS or simulated downtown pedestrian anchor slightly offset from center
+            const refLat = state.isUsingActualGPS && state.userCoords
+                ? state.userCoords.lat
+                : region.center.lat - 0.0011;
+            const refLng = state.isUsingActualGPS && state.userCoords
+                ? state.userCoords.lng
+                : region.center.lng - 0.0009;
+
+            let stops = region.stops.map((stop) => {
+                const km = calculateHaversineKm(refLat, refLng, stop.lat, stop.lng);
+                const distInfo = formatDistanceAndWalk(km);
+                const hasRapid = stop.routes.some((r) => r.isRapid);
+                return {
+                    ...stop,
+                    regionName: region.name,
+                    km,
+                    distInfo,
+                    hasRapid
+                };
+            });
+
+            // Sort nearest first
+            stops.sort((a, b) => a.km - b.km);
+            return stops;
+        }
+
+        // --- Search & Filter Handlers ---
+        function handleSearch(query) {
+            state.searchQuery = query.trim().toLowerCase();
+            const clearBtn = document.getElementById('clear-search-btn');
+            if (state.searchQuery.length > 0) {
+                clearBtn.classList.remove('hidden');
+            } else {
+                clearBtn.classList.add('hidden');
+            }
+            renderAll();
+        }
+
+        function clearSearch() {
+            document.getElementById('search-input').value = '';
+            handleSearch('');
+        }
+
+        function toggleFilterMode(mode, shouldRender = true) {
+            state.filterMode = mode;
+            ['all', 'favorites', 'rapid'].forEach((m) => {
+                const btn = document.getElementById(`filter-${m}`);
+                if (!btn) return;
+                if (m === mode) {
+                    btn.className = 'flex-1 py-3 px-3 rounded-2xl text-xs font-semibold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap border';
+                    btn.style.background = 'rgb(var(--accent-primary-rgb) / 0.18)';
+                    btn.style.color = 'var(--accent-primary)';
+                    btn.style.borderColor = 'rgb(var(--accent-primary-rgb) / 0.45)';
+                } else {
+                    btn.className = 'flex-1 py-3 px-3 rounded-2xl text-xs font-semibold glass-panel theme-text-muted transition-all flex items-center justify-center gap-1.5 whitespace-nowrap';
+                    btn.style.background = '';
+                    btn.style.color = '';
+                    btn.style.borderColor = '';
+                }
+            });
+            if (shouldRender) renderAll();
+        }
+
+        // --- Favorites Toggle (localStorage) ---
+        function toggleFavoriteStop(stopId, event) {
+            if (event) event.stopPropagation();
+            const idx = state.favorites.indexOf(stopId);
+            if (idx === -1) {
+                state.favorites.push(stopId);
+                showToast(`Stop #${stopId} added to Favorites`, 'success');
+            } else {
+                state.favorites.splice(idx, 1);
+                showToast(`Stop #${stopId} removed from Favorites`, 'info');
+            }
+            localStorage.setItem('bctransit_fav_stops', JSON.stringify(state.favorites));
+            renderAll();
+        }
+
+        function toggleFavoriteCurrentStop() {
+            if (state.selectedStopId) {
+                toggleFavoriteStop(state.selectedStopId);
+            }
+        }
+
+        function selectStop(stopId) {
+            state.selectedStopId = stopId;
+            state.expandedRouteKey = null;
+            renderAll();
+        }
+
+        function toggleRouteRadar(routeKey) {
+            state.expandedRouteKey = state.expandedRouteKey === routeKey ? null : routeKey;
+            renderArrivalsPanel();
+        }
+
+        function refreshSimulatedFeed() {
+            const icon = document.getElementById('refresh-icon');
+            icon.classList.add('animate-spin');
+            setTimeout(() => {
+                icon.classList.remove('animate-spin');
+                renderAll();
+                showToast('Live GTFS-RT bus positions updated', 'success');
+            }, 500);
+        }
+
+        // --- Real-Time Countdown Calculation ---
+        function getLiveCountdown(route) {
+            // Total initial seconds
+            const initialTotalSec = route.baseMinutes * 60 + route.secondsOffset;
+            // Loop cycle every 18 minutes so simulated buses keep arriving continuously
+            const cycleSec = 18 * 60;
+            let remaining = (initialTotalSec - state.tickSeconds) % cycleSec;
+            if (remaining < 0) remaining += cycleSec;
+
+            const mins = Math.floor(remaining / 60);
+            const secs = remaining % 60;
+            // Dynamic progress toward stop (moves between 15% and 98% as countdown drops)
+            const dynamicProgress = Math.min(98, Math.max(12, Math.round(100 - (remaining / cycleSec) * 85)));
+
+            return {
+                mins,
+                secs,
+                isDue: mins === 0 && secs <= 45,
+                formattedSecs: secs < 10 ? `0${secs}` : `${secs}`,
+                dynamicProgress
+            };
+        }
+
+        // --- Render Functions ---
+        function renderAll() {
+            const allStops = getComputedStopsForActiveRegion();
+            const region = BC_TRANSIT_REGIONS[state.activeRegionId];
+
+            // Update Header Location Status
+            const locLabel = document.getElementById('current-location-label');
+            if (state.isUsingActualGPS && state.userCoords) {
+                locLabel.innerHTML = `
+                    <i data-lucide="map-pin" class="w-3 h-3" style="color: var(--accent-primary);"></i>
+                    <span>Live GPS (${state.userCoords.lat.toFixed(4)}, ${state.userCoords.lng.toFixed(4)}) • ${region.name}</span>
+                `;
+                document.getElementById('distance-source-badge').textContent = 'Exact GPS distance';
+            } else {
+                locLabel.innerHTML = `
+                    <i data-lucide="map-pin" class="w-3 h-3" style="color: var(--accent-primary);"></i>
+                    <span>Simulated Location: ${region.shortName} Centre • ${region.name}</span>
+                `;
+                document.getElementById('distance-source-badge').textContent = 'Sorted by walk time';
+            }
+
+            // Filter stops based on search & filter pills
+            const filteredStops = allStops.filter((stop) => {
+                if (state.filterMode === 'favorites' && !state.favorites.includes(stop.stopId)) {
+                    return false;
+                }
+                if (state.filterMode === 'rapid' && !stop.hasRapid) {
+                    return false;
+                }
+                if (state.searchQuery) {
+                    const q = state.searchQuery;
+                    const matchStop = stop.stopId.toLowerCase().includes(q) || stop.name.toLowerCase().includes(q);
+                    const matchRoute = stop.routes.some((r) =>
+                        r.routeNo.toLowerCase().includes(q) ||
+                        r.headsign.toLowerCase().includes(q) ||
+                        r.routeName.toLowerCase().includes(q)
+                    );
+                    return matchStop || matchRoute;
+                }
+                return true;
+            });
+
+            // Update filter counts
+            document.getElementById('count-all').textContent = allStops.length;
+            const favInRegionCount = allStops.filter((s) => state.favorites.includes(s.stopId)).length;
+            document.getElementById('count-fav').textContent = favInRegionCount;
+
+            // Ensure a valid stop is selected
+            if (filteredStops.length > 0 && !filteredStops.some((s) => s.stopId === state.selectedStopId)) {
+                state.selectedStopId = filteredStops[0].stopId;
+            }
+
+            renderStopsList(filteredStops);
+            renderSelectedStopHero(allStops);
+            renderArrivalsPanel();
+
+            // Refresh Lucide icons
+            if (window.lucide) {
+                lucide.createIcons();
+            }
+        }
+
+        function renderStopsList(stops) {
+            const container = document.getElementById('stops-list');
+            if (stops.length === 0) {
+                container.innerHTML = `
+                    <div class="glass-panel rounded-3xl p-8 text-center">
+                        <i data-lucide="search-x" class="w-10 h-10 theme-text-muted mx-auto mb-3"></i>
+                        <p class="text-sm font-semibold theme-text-primary">No matching transit stops found</p>
+                        <p class="text-xs theme-text-muted mt-1">Try clearing your search filter or switching BC regions.</p>
+                    </div>
+                `;
+                return;
+            }
+
+            container.innerHTML = stops.map((stop) => {
+                const isSelected = stop.stopId === state.selectedStopId;
+                const isFav = state.favorites.includes(stop.stopId);
+                const nextBus = stop.routes[0];
+                const countdown = nextBus ? getLiveCountdown(nextBus) : null;
+
+                return `
+                    <div onclick="selectStop('${stop.stopId}')" class="glass-card rounded-2xl p-4 cursor-pointer relative ${isSelected ? 'active-stop' : ''}">
+                        <div class="flex items-start justify-between gap-3">
+                            <div class="flex-1 min-w-0">
+                                <div class="flex items-center gap-2 mb-1">
+                                    <span class="font-mono text-[11px] font-bold px-2 py-0.5 rounded theme-pill-inactive border theme-border">
+                                        #${stop.stopId}
+                                    </span>
+                                    <span class="text-xs font-semibold flex items-center gap-1" style="color: var(--accent-primary);">
+                                        <i data-lucide="footprints" class="w-3 h-3"></i>
+                                        ${stop.distInfo.label}
+                                    </span>
+                                </div>
+                                <h3 class="text-sm sm:text-base font-bold theme-text-primary truncate">${stop.name}</h3>
+                                <p class="text-xs theme-text-muted truncate mt-0.5">${stop.direction}</p>
+                            </div>
+
+                            <button onclick="toggleFavoriteStop('${stop.stopId}', event)" class="p-2 rounded-xl hover:opacity-80 transition-colors ${isFav ? 'text-amber-400' : 'theme-text-muted'}" title="Toggle Favorite">
+                                <i data-lucide="star" class="w-4 h-4 ${isFav ? 'fill-amber-400' : ''}"></i>
+                            </button>
+                        </div>
+
+                        <!-- Route Badges & Immediate Next Bus Preview -->
+                        <div class="flex items-center justify-between gap-2 mt-3 pt-2.5 border-t theme-border">
+                            <div class="flex items-center gap-1.5 flex-wrap">
+                                ${stop.routes.map((r) => `
+                                    <span class="px-2 py-0.5 rounded-md text-xs font-bold text-white shadow-sm" style="background: ${r.isRapid ? 'var(--accent-primary)' : 'var(--accent-secondary)'};">
+                                        ${r.routeNo}
+                                    </span>
+                                `).join('')}
+                            </div>
+
+                            ${countdown ? `
+                                <div class="text-right shrink-0">
+                                    <span class="text-[11px] theme-text-muted mr-1">Next:</span>
+                                    <span class="font-mono text-xs font-bold ${countdown.isDue ? 'animate-pulse' : 'theme-text-primary'}" style="${countdown.isDue ? 'color: var(--accent-primary);' : ''}">
+                                        ${countdown.isDue ? 'DUE' : `${countdown.mins} min`}
+                                    </span>
+                                </div>
+                            ` : ''}
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function renderSelectedStopHero(allStops) {
+            const stop = allStops.find((s) => s.stopId === state.selectedStopId) || allStops[0];
+            if (!stop) return;
+
+            document.getElementById('hero-stop-id').textContent = `STOP #${stop.stopId}`;
+            document.getElementById('hero-region-tag').textContent = stop.regionName;
+            document.getElementById('hero-walk-badge').innerHTML = `
+                <i data-lucide="navigation" class="w-3 h-3"></i>
+                <span>${stop.distInfo.label}</span>
+            `;
+            document.getElementById('hero-stop-name').textContent = stop.name;
+            document.getElementById('hero-stop-direction').innerHTML = `
+                <i data-lucide="arrow-up-right" class="w-4 h-4" style="color: var(--accent-primary);"></i>
+                <span>${stop.direction} • ${stop.amenities}</span>
+            `;
+
+            const isFav = state.favorites.includes(stop.stopId);
+            const favBtn = document.getElementById('hero-fav-btn');
+            favBtn.innerHTML = `<i data-lucide="star" class="w-5 h-5 ${isFav ? 'text-amber-400 fill-amber-400' : ''}"></i>`;
+
+            const routesContainer = document.getElementById('hero-serving-routes');
+            routesContainer.innerHTML = `
+                <span class="text-[11px] font-semibold uppercase tracking-wider theme-text-muted mr-1">Routes Serving Stop:</span>
+                ${stop.routes.map((r) => `
+                    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border" style="background: rgb(${r.isRapid ? 'var(--accent-primary-rgb)' : 'var(--accent-secondary-rgb)'} / 0.16); color: var(--text-primary); border-color: rgb(${r.isRapid ? 'var(--accent-primary-rgb)' : 'var(--accent-secondary-rgb)'} / 0.4);">
+                        <span class="font-extrabold" style="color: ${r.isRapid ? 'var(--accent-primary)' : 'var(--accent-secondary)'};">${r.routeNo}</span>
+                        <span class="opacity-80 hidden sm:inline">${r.isRapid ? 'RapidBus' : 'Frequent'}</span>
+                    </span>
+                `).join('')}
+            `;
+        }
+
+        function getOccupancyBadge(level) {
+            if (level === 'Low') {
+                return {
+                    label: 'Seats Available',
+                    color: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/25',
+                    bars: 1
+                };
+            }
+            if (level === 'Medium') {
+                return {
+                    label: 'Moderate Load',
+                    color: 'text-amber-300 bg-amber-500/10 border-amber-500/25',
+                    bars: 2
+                };
+            }
+            return {
+                label: 'Standing Room',
+                color: 'text-rose-300 bg-rose-500/10 border-rose-500/25',
+                bars: 3
+            };
+        }
+
+        function renderArrivalsPanel() {
+            const allStops = getComputedStopsForActiveRegion();
+            const stop = allStops.find((s) => s.stopId === state.selectedStopId) || allStops[0];
+            const container = document.getElementById('arrivals-container');
+            if (!stop) return;
+
+            // Sort routes by soonest arrival
+            const sortedRoutes = [...stop.routes].sort((a, b) => {
+                const ca = getLiveCountdown(a);
+                const cb = getLiveCountdown(b);
+                return (ca.mins * 60 + ca.secs) - (cb.mins * 60 + cb.secs);
+            });
+
+            container.innerHTML = sortedRoutes.map((route) => {
+                const routeKey = `${stop.stopId}-${route.routeNo}`;
+                const isExpanded = state.expandedRouteKey === routeKey;
+                const countdown = getLiveCountdown(route);
+                const occ = getOccupancyBadge(route.occupancy);
+
+                return `
+                    <div class="glass-panel rounded-3xl overflow-hidden border transition-all duration-300" style="border-color: ${isExpanded ? 'var(--accent-primary)' : 'var(--border-subtle)'}; ${isExpanded ? 'box-shadow: 0 10px 28px var(--glow-primary);' : ''}">
+                        
+                        <!-- Main Clickable Arrival Row -->
+                        <div onclick="toggleRouteRadar('${routeKey}')" class="p-4 sm:p-5 cursor-pointer flex items-center justify-between gap-3 sm:gap-4">
+                            
+                            <!-- Left: Route Badge + Headsign + Telemetry Metadata -->
+                            <div class="flex items-center gap-3.5 sm:gap-4 min-w-0">
+                                <!-- BC Transit Color-Coded Route Pill -->
+                                <div class="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex flex-col items-center justify-center shrink-0 shadow-lg text-white" style="background: linear-gradient(135deg, ${route.isRapid ? 'var(--accent-primary), var(--accent-secondary)' : 'var(--accent-secondary), var(--accent-primary)'});">
+                                    <span class="font-mono text-xl sm:text-2xl font-extrabold leading-none">${route.routeNo}</span>
+                                    <span class="text-[9px] uppercase font-bold tracking-wider mt-1 opacity-90">
+                                        ${route.isRapid ? 'RAPID' : 'BUS'}
+                                    </span>
+                                </div>
+
+                                <div class="min-w-0">
+                                    <div class="flex flex-wrap items-center gap-2 mb-1">
+                                        <!-- Live GPS vs Scheduled Badge -->
+                                        ${route.isLiveGPS ? `
+                                            <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold border" style="background: rgb(var(--accent-primary-rgb) / 0.14); color: var(--accent-primary); border-color: rgb(var(--accent-primary-rgb) / 0.35);">
+                                                <span class="w-1.5 h-1.5 rounded-full animate-ping" style="background: var(--accent-primary);"></span>
+                                                Live GPS
+                                            </span>
+                                        ` : `
+                                            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium theme-pill-inactive border theme-border">
+                                                <i data-lucide="clock" class="w-3 h-3"></i>
+                                                Scheduled
+                                            </span>
+                                        `}
+
+                                        <!-- Occupancy Indicator -->
+                                        <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium border ${occ.color}">
+                                            <span class="flex items-end gap-[2px] h-2.5">
+                                                <span class="w-1 h-1.5 rounded-sm bg-current"></span>
+                                                <span class="w-1 h-2 rounded-sm ${occ.bars >= 2 ? 'bg-current' : 'bg-current/25'}"></span>
+                                                <span class="w-1 h-2.5 rounded-sm ${occ.bars >= 3 ? 'bg-current' : 'bg-current/25'}"></span>
+                                            </span>
+                                            <span class="hidden sm:inline">${occ.label}</span>
+                                        </span>
+                                    </div>
+
+                                    <h4 class="text-base sm:text-lg font-bold theme-text-primary truncate">${route.headsign}</h4>
+                                    <p class="text-xs theme-text-muted truncate mt-0.5">
+                                        Coach #${route.vehicleId} • ${route.speedKmh} km/h • Tap for Radar
+                                    </p>
+                                </div>
+                            </div>
+
+                            <!-- Right: Real-Time Countdown Timer -->
+                            <div class="flex items-center gap-3 shrink-0">
+                                <div class="text-right">
+                                    ${countdown.isDue ? `
+                                        <div class="px-3 py-1.5 rounded-xl border font-mono text-lg sm:text-xl font-extrabold animate-pulse" style="background: rgb(var(--accent-primary-rgb) / 0.18); border-color: var(--accent-primary); color: var(--accent-primary);">
+                                            ARRIVING
+                                        </div>
+                                    ` : `
+                                        <div class="font-mono text-2xl sm:text-3xl font-extrabold theme-text-primary leading-none tracking-tight">
+                                            ${countdown.mins}<span class="text-xs sm:text-sm font-semibold ml-0.5" style="color: var(--accent-primary);">min</span>
+                                        </div>
+                                        <div class="font-mono text-[11px] theme-text-muted mt-1">
+                                            ${countdown.mins}m ${countdown.formattedSecs}s
+                                        </div>
+                                    `}
+                                </div>
+
+                                <div class="w-8 h-8 rounded-full flex items-center justify-center transition-transform duration-300 ${isExpanded ? 'rotate-180' : 'theme-pill-inactive'}" style="${isExpanded ? 'background: rgb(var(--accent-primary-rgb) / 0.22); color: var(--accent-primary);' : ''}">
+                                    <i data-lucide="chevron-down" class="w-4 h-4"></i>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- EXPANDABLE DRAWER: Interactive SVG Transit Radar & Upcoming Stops Timeline -->
+                        ${isExpanded ? renderExpandedRouteDrawer(stop, route, countdown) : ''}
+                    </div>
+                `;
+            }).join('');
+
+            if (window.lucide) {
+                lucide.createIcons();
+            }
+        }
+
+        function renderExpandedRouteDrawer(stop, route, countdown) {
+            // Calculate bus position along the radar vector (approaching center from outer ring)
+            const distRatio = (100 - countdown.dynamicProgress) / 100; // 1.0 = far, 0.0 = at stop
+            const busRadius = 18 + distRatio * 68; // SVG radius from center (120, 120)
+            const angleRad = -Math.PI / 4; // Approaching from North-East corridor
+            const busX = 120 + busRadius * Math.cos(angleRad);
+            const busY = 120 + busRadius * Math.sin(angleRad);
+            const t = state.theme;
+            const activeBusColor = route.isRapid ? t.primary : t.secondary;
+
+            return `
+                <div class="border-t theme-border p-4 sm:p-6" style="background: rgb(var(--bg-surface-rgb) / 0.55);">
+                    <div class="grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
+                        
+                        <!-- Left 5 Cols: Interactive SVG Radar Map -->
+                        <div class="md:col-span-5 flex flex-col items-center">
+                            <div class="relative w-56 h-56 rounded-full border shadow-inner flex items-center justify-center overflow-hidden" style="background: var(--bg-canvas); border-color: rgb(var(--accent-primary-rgb) / 0.35);">
+                                <svg viewBox="0 0 240 240" class="w-full h-full">
+                                    <!-- Radar Concentric Distance Rings -->
+                                    <circle cx="120" cy="120" r="95" fill="none" stroke="${t.primary}" stroke-opacity="0.22" stroke-width="1" stroke-dasharray="4 4" />
+                                    <circle cx="120" cy="120" r="62" fill="none" stroke="${t.primary}" stroke-opacity="0.30" stroke-width="1" />
+                                    <circle cx="120" cy="120" r="30" fill="none" stroke="${t.primary}" stroke-opacity="0.40" stroke-width="1" />
+                                    
+                                    <!-- Crosshairs -->
+                                    <line x1="120" y1="15" x2="120" y2="225" stroke="${t.text}" stroke-opacity="0.08" stroke-width="1" />
+                                    <line x1="15" y1="120" x2="225" y2="120" stroke="${t.text}" stroke-opacity="0.08" stroke-width="1" />
+
+                                    <!-- Rotating Radar Scanner Beam -->
+                                    <g class="radar-sweep">
+                                        <path d="M120,120 L120,25 A95,95 0 0,1 187,53 Z" fill="${t.primary}" fill-opacity="0.16" />
+                                    </g>
+
+                                    <!-- Route Corridor Path Line -->
+                                    <line x1="195" y1="45" x2="120" y2="120" stroke="${activeBusColor}" stroke-width="3" stroke-linecap="round" stroke-dasharray="5 3" />
+
+                                    <!-- User Pedestrian Marker (Slightly offset from Stop) -->
+                                    <circle cx="104" cy="136" r="5" fill="${t.secondary}" stroke="${t.canvas}" stroke-width="2" />
+                                    <text x="88" y="150" fill="${t.text}" font-size="9" font-family="Inter" font-weight="600">YOU</text>
+
+                                    <!-- Target Transit Stop Marker (Center) -->
+                                    <circle cx="120" cy="120" r="7" fill="${t.primary}" stroke="#FFFFFF" stroke-width="2" />
+                                    <text x="128" y="133" fill="${t.primary}" font-size="9" font-family="Inter" font-weight="700">STOP #${stop.stopId}</text>
+
+                                    <!-- Live Moving Bus Beacon -->
+                                    <g transform="translate(${busX}, ${busY})">
+                                        <circle cx="0" cy="0" r="13" fill="${activeBusColor}" fill-opacity="0.32">
+                                            <animate attributeName="r" values="8;16;8" dur="1.8s" repeatCount="indefinite" />
+                                        </circle>
+                                        <rect x="-12" y="-9" width="24" height="18" rx="5" fill="${activeBusColor}" stroke="#FFFFFF" stroke-width="1.5" />
+                                        <text x="0" y="3.5" text-anchor="middle" fill="#FFFFFF" font-size="9.5" font-family="JetBrains Mono" font-weight="800">${route.routeNo}</text>
+                                    </g>
+                                </svg>
+                            </div>
+                            <div class="flex items-center gap-4 mt-3 text-[11px] theme-text-muted">
+                                <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full" style="background: var(--accent-secondary);"></span> You</span>
+                                <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full" style="background: var(--accent-primary);"></span> Stop</span>
+                                <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full" style="background: ${activeBusColor};"></span> Live Bus</span>
+                            </div>
+                        </div>
+
+                        <!-- Right 7 Cols: Route Progress Bar & Upcoming Stops Timeline -->
+                        <div class="md:col-span-7 flex flex-col gap-4">
+                            <div>
+                                <div class="flex items-center justify-between text-xs mb-1.5">
+                                    <span class="font-semibold theme-text-primary">Approach Progress to ${stop.name}</span>
+                                    <span class="font-mono font-bold" style="color: var(--accent-primary);">${countdown.dynamicProgress}%</span>
+                                </div>
+                                <div class="w-full h-2.5 rounded-full overflow-hidden p-0.5 theme-pill-inactive">
+                                    <div class="h-full rounded-full transition-all duration-700" style="width: ${countdown.dynamicProgress}%; background: linear-gradient(90deg, var(--accent-secondary), var(--accent-primary));"></div>
+                                </div>
+                            </div>
+
+                            <!-- Upcoming Stops Sequence -->
+                            <div>
+                                <h5 class="text-xs font-bold uppercase tracking-wider theme-text-muted mb-2.5">Subsequent Stops Along Route ${route.routeNo}</h5>
+                                <div class="relative pl-4 border-l-2 flex flex-col gap-2.5" style="border-color: rgb(var(--accent-primary-rgb) / 0.4);">
+                                    <!-- Current Selected Stop -->
+                                    <div class="relative flex items-center justify-between">
+                                        <span class="absolute -left-[21px] w-3 h-3 rounded-full" style="background: var(--accent-primary); box-shadow: 0 0 0 4px var(--glow-primary);"></span>
+                                        <span class="text-xs font-bold theme-text-primary">${stop.name} (Your Stop)</span>
+                                        <span class="font-mono text-[11px] font-bold" style="color: var(--accent-primary);">${countdown.isDue ? 'NOW' : `${countdown.mins} min`}</span>
+                                    </div>
+
+                                    <!-- Downstream Stops -->
+                                    ${route.upcomingStops.map((nextStopName, i) => `
+                                        <div class="relative flex items-center justify-between">
+                                            <span class="absolute -left-[19px] w-2 h-2 rounded-full" style="background: var(--text-muted);"></span>
+                                            <span class="text-xs theme-text-muted">${nextStopName}</span>
+                                            <span class="font-mono text-[11px] theme-text-muted">+${(i + 1) * 4} min</span>
+                                        </div>
+                                    `).join('')}
+                                </div>
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+            `;
+        }
+
+        // --- Live Clocks & 1-Second Telemetry Loop ---
+        function updateClocks() {
+            const now = new Date();
+            const timeStr = now.toLocaleTimeString('en-CA', { hour12: false });
+            const desktopClock = document.getElementById('desktop-clock');
+            const mobileClock = document.getElementById('mobile-clock');
+            if (desktopClock) desktopClock.textContent = timeStr;
+            if (mobileClock) mobileClock.textContent = timeStr;
+        }
+
+        // Start real-time loop
+        window.addEventListener('DOMContentLoaded', () => {
+            applyTheme(state.theme, false);
+            updateClocks();
+            renderAll();
+
+            setInterval(() => {
+                state.tickSeconds += 1;
+                updateClocks();
+                // Smoothly update countdown numbers and radar every second
+                renderArrivalsPanel();
+            }, 1000);
+        });
+    </script>
+</body>
+</html>
